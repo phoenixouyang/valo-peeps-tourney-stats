@@ -138,7 +138,6 @@ function yearBar() {
   return `<div class="yearbar"><div class="wrap"><div class="bar">
     <div class="seg" role="group" aria-label="Year">${opts.map(([v, l]) =>
       `<button type="button" data-year="${v}" aria-pressed="${state.year === v}">${l}</button>`).join('')}</div>
-    <span class="muted field">${state.year === 'all' ? `Every tournament, ${YEARS[0]} to ${LAST}` : `${EV[state.year].month} ${EV[state.year].day}, ${state.year}`}</span>
   </div></div></div>`;
 }
 const glossary = open => `<details class="gloss"${open ? ' open' : ''}><summary>What do these stats mean?</summary><dl>${GLOSS.map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join('')}</dl></details>`;
@@ -146,63 +145,21 @@ const glossary = open => `<details class="gloss"${open ? ' open' : ''}><summary>
 /* ---------------- state ---------------- */
 const state = {
   year: store.get('year', 'all'),
-  lb: {sort: 'acs', dir: -1, q: '', min: 3, mode: 'avg', cols: 'simple'},
+  lb: {sort: 'acs', dir: -1, q: '', min: 1, mode: 'avg', cols: 'simple'},
   pl: {q: '', sort: 'name'},
   ag: {sort: 'picks'},
   cmp: store.get('cmp', null),
 };
 if (state.year !== 'all' && !YEARS.includes(state.year)) state.year = 'all';
-if (state.year !== 'all') state.lb.min = 1;
+// Boards ranked by an average (ACS, HS%, kills per match...) only include players with at least
+// AVG_MIN matches all-time. A single year has no minimum: the last-place team only plays 2 matches.
+const AVG_MIN = 3;
+const avgMin = year => year === 'all' ? AVG_MIN : 1;
+const avgNote = year => avgMin(year) > 1 ? ` Players need at least ${avgMin(year)} matches.` : '';
 let after = [];      // functions to run once a view is in the page (charts)
 let ro = null;       // ResizeObserver for the current chart
 
 /* ================= HOME ================= */
-function awards(year) {
-  const list = playerStats(year);
-  const minN = year === 'all' ? 5 : 2;
-  const q = list.filter(s => s.n >= minN);
-  const top = (arr, fn, fmt, extra, dir = -1) => arr.filter(s => fn(s) != null && !Number.isNaN(fn(s)))
-    .sort(by(fn, dir)).slice(0, 4).map(s => ({ign: s.ign, val: fmt(fn(s), s), extra: extra?.(s)}));
-  const per = k => s => s[k] / s.n;
-  const out = [
-    {t: 'Top fragger', why: 'Highest average combat score. The all-round difference maker.', list: top(q, s => s.acs, v => `${f0(v)} ACS`)},
-    {t: 'Headhunter', why: 'Best headshot percentage. Aim for the head, every time.', list: top(q, s => s.hs, v => `${pct(v)} HS`)},
-    {t: 'Winner winner', why: 'Best match win rate.', list: top(q, s => s.winPct + s.n / 1000, (v, s) => `${pct(s.winPct)} (${s.w}–${s.l})`)},
-    {t: 'Door kicker', why: 'Most first bloods per match. First in, first kill.', list: top(q, per('fk'), v => `${f1(v)} / match`)},
-    {t: 'Damage dealer', why: 'Most damage per round.', list: top(q, s => s.adr, v => `${f0(v)} ADR`)},
-    {t: 'Team player', why: 'Most assists per match. Flashes, stuns, heals and setting up the frag.', list: top(q, per('a'), v => `${f1(v)} / match`)},
-    {t: 'Mr. Reliable', why: 'Best KAST: useful in the most rounds, whether by kill, assist, survival or trade.', list: top(q, s => s.kast, v => `${pct(v)} KAST`)},
-    {t: 'Spike carrier', why: 'Most spikes planted. Someone has to carry the bomb.', list: top(list, s => s.plants || null, v => plural(v, 'plant'))},
-    {t: 'Defuse ninja', why: 'Most spikes defused.', list: top(list, s => s.defuses || null, v => plural(v, 'defuse'))},
-    {t: 'Multi-kill machine', why: 'Most rounds with three or more kills.', list: top(list, s => s.mk || null, v => plural(v, 'multi-kill'))},
-    {t: 'Ace club', why: 'Wiped out the whole enemy team alone.', list: top(list, s => s.aces || null, v => plural(v, 'ace'))},
-    {t: 'Agent chameleon', why: 'Played the most different agents. Fills whatever the team needs.', list: top(list, s => s.nAgents + s.n / 1000, (v, s) => plural(s.nAgents, 'agent'))},
-    {t: 'One-trick', why: 'Highest share of matches on a single agent. Comfort pick locked in.', list: top(q, s => s.agents[s.main] / s.n + s.n / 1000, (v, s) => `${pct(s.agents[s.main] / s.n)} on ${s.main}`)},
-    {t: 'Kill feed regular', why: 'Most deaths per match. Spends a lot of time watching from the sky. Somebody has to bait.', list: top(q, per('d'), v => `${f1(v)} deaths / match`)},
-  ];
-  if (year === 'all') {
-    out.splice(2, 0, {t: 'Ring collector', why: 'Most tournaments won.', list: top(list, s => s.titles ? s.titles + s.n / 1000 : null, (v, s) => plural(s.titles, 'title'))});
-    out.push({t: 'Most improved', why: 'Biggest jump in average ACS from one tournament they played to their next.', list: mostImproved()});
-  }
-  out.push({t: 'Dynamic duo', why: 'Best win rate as teammates (at least ' + (year === 'all' ? 4 : 2) + ' matches together).', list: duos(year)});
-  return out.filter(a => a.list.length);
-}
-function mostImproved() {
-  const res = [];
-  for (const s of playerStats('all')) {
-    const ys = s.years.slice().sort();
-    for (let i = 1; i < ys.length; i++) {
-      const a = s.rows.filter(r => r.year === ys[i - 1]), b = s.rows.filter(r => r.year === ys[i]);
-      if (a.length < 2 || b.length < 2) continue;
-      const d = agg(b).acs - agg(a).acs;
-      res.push({ign: s.ign, d, from: ys[i - 1], to: ys[i]});
-    }
-  }
-  const best = {};
-  for (const r of res) if (!best[r.ign] || r.d > best[r.ign].d) best[r.ign] = r;
-  return Object.values(best).filter(r => r.d > 0).sort(by(r => r.d)).slice(0, 4)
-    .map(r => ({ign: r.ign, val: `+${f0(r.d)} ACS`, extra: `${r.from} → ${r.to}`}));
-}
 function pairs(year) {
   const m = {};
   for (const g of D.games.filter(inYear(year))) {
@@ -218,25 +175,10 @@ function pairs(year) {
   }
   return Object.values(m);
 }
-function duos(year) {
-  const min = year === 'all' ? 4 : 2;
-  return pairs(year).filter(p => p.n >= min).sort((x, y) => (y.w / y.n - x.w / x.n) || (y.n - x.n)).slice(0, 4)
-    .map(p => ({ign: p.a, ign2: p.b, val: `${p.w}–${p.n - p.w}`}));
-}
-function awardCard(a) {
-  const [first, ...rest] = a.list;
-  const name1 = first.ign2 ? `${plink(first.ign)} &amp; ${plink(first.ign2)}` : plink(first.ign);
-  const ico = first.ign2 ? `${avatar(first.ign)}` : avatar(first.ign);
-  return `<article class="award cut"><h3>${esc(a.t)}</h3><p class="why">${esc(a.why)}</p>
-    <div class="top1">${ico}<div><b>${name1}</b><span class="val">${esc(first.val)}</span>${first.extra ? ` <span class="muted">${esc(first.extra)}</span>` : ''}</div></div>
-    ${rest.length ? `<ol>${rest.map((r, i) => `<li><span>${i + 2}</span><span>${plink(r.ign)}${r.ign2 ? ` &amp; ${plink(r.ign2)}` : ''}</span><span class="num">${esc(r.val)}</span></li>`).join('')}</ol>` : ''}
-  </article>`;
-}
 function funFacts() {
   const games = D.games, perf = D.perf, n = games.length;
   const kills = sum(perf, r => r.k);
   const secs = sum(games, g => g.secs || 0);
-  const atkWins = games.filter(g => g.atkFirst === g.winner).length;
   const agentCount = {};
   for (const r of perf) if (r.agent) agentCount[r.agent] = (agentCount[r.agent] || 0) + 1;
   const [topAgent, topAgentN] = Object.entries(agentCount).sort((a, b) => b[1] - a[1])[0];
@@ -244,23 +186,16 @@ function funFacts() {
   for (const r of perf) if (r.agent) roleN[ROLE[r.agent]] = (roleN[ROLE[r.agent]] || 0) + 1;
   const picks = sum(Object.values(roleN), v => v);
   const longest = games.slice().sort(by(g => g.secs))[0];
-  const cb = comebacks()[0];
   const ot = games.filter(g => g.aFinal + g.bFinal > 24).length;
   const aces = perf.filter(r => r.aces > 0);
-  const mapCount = {};
-  for (const g of games) mapCount[g.map] = (mapCount[g.map] || 0) + 1;
-  const [topMap, topMapN] = Object.entries(mapCount).sort((a, b) => b[1] - a[1])[0];
   const facts = [
     [f0(kills), `kills across ${n} matches and ${YEARS.length} tournaments.`],
     [mins(secs), 'of tournament Valorant played, not counting pauses and lobby time.'],
-    [`${atkWins} of ${n}`, 'matches were won by the team that started on attack.'],
     [topAgent, `is the most-picked agent with ${topAgentN} picks. ${pct(roleN.Duelist / picks)} of all picks were duelists.`],
     [mins(longest.secs), `was the longest match: ${longest.year} ${stageName(longest).toLowerCase()} on ${longest.map}, ${Math.max(longest.aFinal, longest.bFinal)}–${Math.min(longest.aFinal, longest.bFinal)}.`],
   ];
-  if (cb) facts.push([`${cb.deficit} down`, `at half time and still won: ${teamName(cb.g.year, cb.g.winner)} in ${cb.g.year} on ${cb.g.map}, the biggest comeback so far.`]);
   facts.push([String(ot), `match${ot === 1 ? '' : 'es'} went to overtime.`]);
-  if (aces.length) facts.push([plural(sum(aces, r => r.aces), 'ace'), `ever. Hit by ${[...new Set(aces.map(r => r.ign))].map(plink).join(', ')}.`]);
-  facts.push([topMap, `is the most-played map (${topMapN} times).`]);
+  if (aces.length) facts.push([plural(sum(aces, r => r.aces), 'ace'), `Hit by ${[...new Set(aces.map(r => r.ign))].map(plink).join(', ')}.`]);
   return facts;
 }
 function comebacks() {
@@ -284,7 +219,7 @@ function home() {
   const hero = `<section class="hero"><div class="hero-in">
     <div>
       <h1>Valo Peeps <span>Tourney</span></h1>
-      <p class="lede">${YEARS.length} years of five-stacks, clutches and trash talk. Every match, every frag and every bragging right since ${YEARS[0]}.</p>
+      <p></p>
       <div class="bar"><a class="btn" href="#leaderboard">See the leaderboard</a><a class="btn ghost" href="#players">Find yourself</a></div>
       <div class="kpis">
         <div><b>${YEARS.length}</b><span>Tournaments</span></div>
@@ -313,17 +248,10 @@ function home() {
 
   return `${hero}
   <section class="band"><div class="wrap">
-    <div class="head"><div><h2>Hall of champions</h2><p>Every year's winning five, and the best performer of the whole tournament.</p></div><a class="link" href="#matches">All matches →</a></div>
+    <div class="head"><div><h2>Hall of champions</h2></div><a class="link" href="#matches">All matches →</a></div>
     <div class="years">${years}</div>
   </div></section>
-  <section class="band alt" id="awards">
-    ${yearBar()}
-    <div class="wrap">
-      <div class="head"><div><h2>Awards</h2><p>${state.year === 'all' ? 'All-time awards. Players need at least 5 matches for the average-based ones.' : `Awards for ${state.year} only. Players need at least 2 matches that year for the average-based ones.`}</p></div></div>
-      <div class="grid g3">${awards(state.year).map(awardCard).join('')}</div>
-    </div>
-  </section>
-  <section class="band"><div class="wrap">
+  <section class="band alt"><div class="wrap">
     <div class="head"><div><h2>Did you know?</h2><p>Fun numbers from all ${YEARS.length} tournaments.</p></div><a class="link" href="#records">All records →</a></div>
     <div class="facts">${funFacts().map(([b, p]) => `<div class="fact"><b>${esc(b)}</b><p>${p}</p></div>`).join('')}</div>
   </div></section>`;
@@ -358,7 +286,7 @@ function colFmt(v, c) {
 }
 function leaderboard() {
   const lb = state.lb;
-  return `<div class="wrap pagehead"><h1>Leaderboard</h1><p>Everyone who has played, ranked. Tap a column to sort by it, and tap a name to open that player's page.</p></div>
+  return `<div class="wrap pagehead"><h1>Leaderboard</h1></div>
   ${yearBar()}
   <div class="wrap">
     <div class="bar">
@@ -423,7 +351,7 @@ function fillPlayers() {
 }
 
 /* ================= PLAYER PROFILE ================= */
-function rankOf(ign, fn, dir = -1, min = 4) {
+function rankOf(ign, fn, dir = -1, min = 1) {
   const q = playerStats('all').filter(s => s.n >= min);
   if (!q.find(s => s.ign === ign)) return null;
   const sorted = q.slice().sort(by(fn, dir));
@@ -450,7 +378,7 @@ function profile(p) {
     ['Total kills', f0(s.k), `${f0(s.d)} deaths · ${f0(s.a)} assists`, 'muted'],
   ];
 
-  const perYear = YEARS.filter(y => s.years.includes(y)).map(y => {
+  const perYear = YEARS.filter(y => s.years.includes(y)).reverse().map(y => {
     const ys = agg(rows.filter(r => r.year === y)), t = TEAMOF[`${y}|${p.ign}`], pl = PLACE[`${y}|${t}`];
     return `<tr><td class="l name"><b>${y}</b></td><td class="l">${teamName(y, t)}</td><td class="l">${pl === 1 ? '<span class="tag gold">Champions</span>' : PLACE_NAME[pl] || ''}</td>
       <td class="num">${ys.n}</td><td class="num">${ys.w}–${ys.l}</td><td class="num">${f0(ys.acs)}</td><td class="num">${f2(ys.kd)}</td>
@@ -489,11 +417,11 @@ function profile(p) {
   after.push(() => drawACS(document.getElementById('acs-chart'), rows));
   return `<div class="wrap"><div class="prof">${avatar(p.ign, 'xl')}<div><h1>${esc(p.ign)}</h1><div class="badges">${badges.join('')}</div></div></div>
     <div class="tiles">${tiles.map(([l, v, sub, cls]) => `<div class="tile"><span>${l}</span><b>${v}</b>${sub ? `<small class="${cls || 'good'}">${sub}</small>` : ''}</div>`).join('')}</div>
-    <p class="muted" style="font-size:14px;margin-top:8px">Rankings are all-time among players with at least 4 matches.</p>
+    <p class="muted" style="font-size:14px;margin-top:8px">Rankings are all-time among everyone who has played.</p>
   </div>
   <section class="band"><div class="wrap">
-    <div class="head"><div><h2>Every match, by ACS</h2><p>Each bar is one match, oldest on the left. Hover or tap a bar for details.</p></div></div>
-    <div class="legend"><span><i style="background:var(--win)"></i>Win</span><span><i style="background:var(--red)"></i>Loss</span><span><i style="background:none;border-top:2px dashed var(--ink);height:0;width:16px"></i>Their average</span></div>
+    <div class="head"><div><h2>Every match, by ACS</h2></div></div>
+    <div class="legend"><span><i style="background:var(--win)"></i>Win</span><span><i style="background:var(--red)"></i>Loss</span><span><i style="background:none;border-top:2px dashed var(--ink);height:0;width:16px"></i>Average</span></div>
     <div class="chart panel" style="padding:16px 12px 8px"><svg id="acs-chart" role="img" aria-label="ACS for each match"></svg></div>
   </div></section>
   <section class="band alt"><div class="wrap">
@@ -501,10 +429,10 @@ function profile(p) {
     <div class="tablebox scroll"><table><thead><tr><th class="l name">Year</th><th class="l">Team</th><th class="l">Finish</th><th>Matches</th><th>W–L</th><th>ACS</th><th>K/D</th><th>K / D / A per match</th><th>HS%</th><th class="l">Main agent</th></tr></thead><tbody>${perYear}</tbody></table></div>
   </div></section>
   <section class="band"><div class="wrap grid g2">
-    <div><div class="head"><div><h2>Agents</h2><p>${plural(s.nAgents, 'different agent')} played.</p></div></div><div class="rows">${agents}</div></div>
-    <div><div class="head"><div><h2>Favourite teammates</h2><p>Who they've shared a team with the most.</p></div></div>
-      <div class="rows">${mates.map(m => `<div class="row"><span class="lab">${who(m.ign, '', 's')}</span><span class="track"><span class="fill win" style="width:${m.w / m.n * 100}%"></span></span><span class="num">${m.w}–${m.n - m.w} together</span></div>`).join('')}</div>
-      <p class="muted" style="font-size:14px;margin-top:10px">The green bar is the win rate together. <a class="link" href="#compare" data-cmp="${P[p.ign].id}">Compare ${esc(p.ign)} with someone →</a></p>
+    <div><div class="head"><div><h2>Agents</h2></div></div><div class="rows">${agents}</div></div>
+    <div><div class="head"><div><h2>Favourite teammates</h2></div></div>
+      <div class="rows">${mates.map(m => `<div class="row mate"><span class="lab">${who(m.ign, '', 's')}</span><span class="track" aria-hidden="true"><span class="fill win" style="width:${m.w / m.n * 100}%"></span></span><span class="num rec-wl" title="${m.w} ${m.w === 1 ? 'win' : 'wins'}, ${m.n - m.w} ${m.n - m.w === 1 ? 'loss' : 'losses'} as teammates"><span class="W">${m.w}</span>–<span class="L">${m.n - m.w}</span></span></div>`).join('')}</div>
+      <p class="muted" style="font-size:14px;margin-top:10px">Their record as teammates: <span class="W">wins</span>–<span class="L">losses</span>.<br><a class="link" href="#compare" data-cmp="${P[p.ign].id}">Compare ${esc(p.ign)} with someone →</a></p>
     </div>
   </div></section>
   <section class="band alt"><div class="wrap">
@@ -512,7 +440,7 @@ function profile(p) {
     <div class="grid g3">${moments}</div>
   </div></section>
   <section class="band"><div class="wrap">
-    <div class="head"><div><h2>Match history</h2><p>Newest first. Tap a match to see the full scoreboard.</p></div></div>
+    <div class="head"><div><h2>Match history</h2></div></div>
     <div class="tablebox scroll"><table><thead><tr><th class="l name">Match</th><th class="l">Map</th><th class="l">Agent</th><th class="l">Result</th><th>K/D/A</th><th>ACS</th><th>HS%</th></tr></thead><tbody>${hist}</tbody></table></div>
   </div></section>`;
 }
@@ -648,13 +576,13 @@ function agentsView() {
     </dl></article>`;
   }).join('');
 
-  return `<div class="wrap pagehead"><h1>Agents &amp; maps</h1><p>Who the crew picks, what wins, and where. Switch years to see how the meta changed.</p></div>
+  return `<div class="wrap pagehead"><h1>Agents &amp; maps</h1></div>
   ${yearBar()}
   <div class="wrap">
-    <div class="head"><div><h2>Roles</h2><p>Share of all ${total} picks by role, with each role's win rate.</p></div></div>
+    <div class="head"><div><h2>Roles</h2></div></div>
     <div class="rows">${ROLES.map(r => `<div class="row"><span class="lab"><b>${r}s</b></span><span class="track"><span class="fill" style="width:${(roleN[r] || 0) / roleTot * 100}%"></span></span><span class="num">${pct((roleN[r] || 0) / roleTot)} of picks · ${pct(roleWin(r))} W</span></div>`).join('')}</div>
 
-    <div class="head" style="margin-top:48px"><div><h2>Agents</h2><p>${list.length} agents played${state.year === 'all' ? '' : ' in ' + state.year}. Pick rate is the share of all player slots.</p></div>
+    <div class="head" style="margin-top:48px"><div><h2>Agents</h2></div>
       <label class="field">Sort by <select id="ag-sort">${[['picks', 'Most picked'], ['win', 'Best win rate'], ['acs', 'Highest ACS'], ['name', 'Name']].map(([v, l]) => `<option value="${v}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="grid g3">${list.map(x => `<article class="acard cut">${agentIco(x.a, 'l')}
       <b>${esc(x.a)}</b><span class="meta">${ROLE[x.a] || ''} · played by ${plural(x.players, 'player')}</span>
@@ -694,10 +622,10 @@ function records() {
     ['Perfect KAST', top(r => r.kast), r => pct(r.kast)],
   ];
   const ps = playerStats(state.year);
-  const career = (t, fn, fmt = f0) => {
-    const l = ps.slice().sort(by(fn)).slice(0, 5).filter(s => fn(s) > 0);
+  const career = (t, fn, fmt = f0, {dir = -1, min = 1, note = ''} = {}) => {
+    const l = ps.filter(s => s.n >= min && fn(s) > 0).sort(by(fn, dir)).slice(0, 5);
     if (!l.length) return '';
-    return `<article class="rec cut"><h3>${t}</h3><div class="first">${avatar(l[0].ign, 'l')}<div><b>${plink(l[0].ign)}</b><small>${plural(l[0].n, 'match').replace('matchs', 'matches')}</small></div><span class="val">${fmt(fn(l[0]))}</span></div>
+    return `<article class="rec cut"><h3>${t}</h3>${note ? `<p class="muted" style="font-size:14px;margin-top:-6px">${note}</p>` : ''}<div class="first">${avatar(l[0].ign, 'l')}<div><b>${plink(l[0].ign)}</b><small>${plural(l[0].n, 'match').replace('matchs', 'matches')}</small></div><span class="val">${fmt(fn(l[0]))}</span></div>
       <ol>${l.slice(1).map((s, i) => `<li><span>${i + 2}</span><span>${plink(s.ign)}</span><span class="num">${fmt(fn(s))}</span></li>`).join('')}</ol></article>`;
   };
   const games = D.games.filter(inYear(state.year));
@@ -722,7 +650,7 @@ function records() {
   return `<div class="wrap pagehead"><h1>Records</h1><p>The best (and worst) single performances, career highs and the wildest matches.</p></div>
   ${yearBar()}
   <div class="wrap">
-    <div class="head"><div><h2>Single-match records</h2><p>Best individual games. K/D and headshot records need at least 10 kills.</p></div></div>
+    <div class="head"><div><h2>Single-match records</h2><p>Best performances in an individual game.</p></div></div>
     <div class="grid g3">${single.map(([t, l, v]) => recCard(t, l, v)).join('')}</div>
 
     <div class="head" style="margin-top:48px"><div><h2>Career totals</h2><p>${state.year === 'all' ? 'Added up across every tournament.' : `Totals for ${state.year}.`}</p></div></div>
@@ -733,19 +661,29 @@ function records() {
       ${career('Most first bloods', s => s.fk)}
       ${career('Most multi-kills', s => s.mk)}
       ${career('Most deaths', s => s.d)}
+      ${career('Most plants', s => s.plants)}
+      ${career('Best headshot %', s => s.hs, pct, {min: avgMin(state.year), note: avgNote(state.year).trim()})}
+    </div>
+
+    <div class="head" style="margin-top:48px"><div><h2>Best averages</h2><p>Per-match averages.${avgNote(state.year)}</p></div></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))">
+      ${career('Average kills', s => s.k / s.n, f1, {min: avgMin(state.year)})}
+      ${career('Average assists', s => s.a / s.n, f1, {min: avgMin(state.year)})}
+      ${career('Average deaths', s => s.d / s.n, f1, {min: avgMin(state.year)})}
+      ${career('Average plants', s => s.plants / s.n, f1, {min: avgMin(state.year)})}
     </div>
 
     <div class="head" style="margin-top:48px"><div><h2>Match records</h2></div></div>
     <div class="grid g3">
-      ${gCard('Longest matches', games.slice().sort(by(g => g.secs)).slice(0, 5), g => mins(g.secs))}
-      ${gCard('Quickest matches', games.slice().sort(by(g => g.secs, 1)).slice(0, 5), g => mins(g.secs))}
-      ${gCard('Biggest blowouts', games.slice().sort((a, b) => Math.abs(b.aFinal - b.bFinal) - Math.abs(a.aFinal - a.bFinal) || a.secs - b.secs).slice(0, 5), g => `by ${Math.abs(g.aFinal - g.bFinal)}`)}
-      ${gCard('Closest matches', games.slice().sort((a, b) => Math.abs(a.aFinal - a.bFinal) - Math.abs(b.aFinal - b.bFinal) || (b.aFinal + b.bFinal) - (a.aFinal + a.bFinal)).slice(0, 5), g => `${g.aFinal + g.bFinal} rounds`)}
+      ${gCard('Longest matches', games.slice().sort(by(g => g.secs)).slice(0, 3), g => mins(g.secs))}
+      ${gCard('Quickest matches', games.slice().sort(by(g => g.secs, 1)).slice(0, 3), g => mins(g.secs))}
+      ${gCard('Biggest blowouts', games.slice().sort((a, b) => Math.abs(b.aFinal - b.bFinal) - Math.abs(a.aFinal - a.bFinal) || a.secs - b.secs).slice(0, 3), g => `by ${Math.abs(g.aFinal - g.bFinal)}`)}
+      ${gCard('Closest matches', games.slice().sort((a, b) => Math.abs(a.aFinal - a.bFinal) - Math.abs(b.aFinal - b.bFinal) || (b.aFinal + b.bFinal) - (a.aFinal + a.bFinal)).slice(0, 3), g => `${g.aFinal + g.bFinal} rounds`)}
       ${gCard('Biggest comebacks', cbs.map(c => c.g), g => `${comebacks().find(c => c.g === g).deficit} down`, 'Teams that were behind at half time and still won.')}
-      ${gCard('Bloodiest matches', games.slice().sort(by(killsIn)).slice(0, 5), g => `${killsIn(g)} kills`)}
+      ${gCard('Bloodiest matches', games.slice().sort(by(killsIn)).slice(0, 3), g => `${killsIn(g)} kills`)}
     </div>
 
-    <div class="head" style="margin-top:48px"><div><h2>Ace club</h2><p>Killing the whole enemy team alone.${aceTotal ? ` ${plural(aceTotal, 'ace')} ${state.year === 'all' ? 'so far' : 'in ' + state.year}, ranked by who has the most. Tap a match to see its scoreboard.` : ''}</p></div></div>
+    <div class="head" style="margin-top:48px"><div><h2>Ace club</h2></div></div>
     ${aceList.length ? `<ol class="aceboard">${aceList.map(aceRow).join('')}</ol>` : '<div class="empty">No aces this year. Maybe next time.</div>'}
   </div>`;
 }
@@ -854,7 +792,6 @@ document.addEventListener('click', e => {
   if (t.dataset.year) {
     const y = t.dataset.year === 'all' ? 'all' : +t.dataset.year;
     state.year = y; store.set('year', y);
-    state.lb.min = y === 'all' ? 3 : 1;
     render(true);
   } else if (t.dataset.sort) {
     const k = t.dataset.sort;

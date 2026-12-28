@@ -151,21 +151,8 @@ select{padding-right:32px;appearance:none;background-image:linear-gradient(45deg
 .yr li .ico{width:26px;height:26px}
 .yr .foot2{margin-top:auto;border-top:1px solid var(--line);padding-top:10px;font-size:15px;color:var(--muted)}
 
-/* ---------- awards ---------- */
-.award{background:var(--panel);border:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:10px;position:relative}
-.award h3{font-size:24px}
-.award .why{color:var(--muted);font-size:15px;margin:0}
-.award .top1{display:flex;align-items:center;gap:12px;margin-top:4px}
-.award .top1 .ico{width:56px;height:56px}
-.award .top1 b{font:400 26px/1.05 var(--display);text-transform:none;display:block;word-break:break-word}
-.award .val{font:600 18px var(--cond);color:var(--red-ink)}
-.award ol{margin:0;padding:10px 0 0;border-top:1px solid var(--line);list-style:none;display:grid;gap:4px;font-size:15px}
-.award ol li{display:flex;gap:8px}
-.award ol li span:first-child{color:var(--muted);width:1.6em}
-.award ol li .num{margin-left:auto}
-
 /* ---------- facts ---------- */
-.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px}
 .fact{background:var(--panel);padding:20px;border-left:3px solid var(--red)}
 .fact b{display:block;font:400 34px/1 var(--display);color:var(--red-ink);margin-bottom:8px}
 .fact p{margin:0;font-size:15px}
@@ -361,3 +348,7 @@ details.gloss dd{margin:0;color:var(--muted)}
   .aceboard li{grid-template-columns:32px minmax(0,1fr) auto;padding:12px}
   .acegames{grid-column:1/-1}
 }
+.row.mate{grid-template-columns:minmax(0,170px) minmax(0,1fr) 4em;padding:2px 0;border-bottom:1px solid var(--line)}
+.row.mate .rec-wl{font-size:18px;min-width:0}
+/* The win-rate bar is desktop only; on phones the coloured record says it all. */
+@media(max-width:600px){.row.mate{grid-template-columns:minmax(0,1fr) auto}.row.mate .track{display:none}}
