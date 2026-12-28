@@ -573,7 +573,7 @@ function scoreboard(g, team, mvp) {
   const won = g.winner === team, score = scoreFor(g, team);
   return `<div class="sb"><h3><span class="tag ${won ? 'win' : 'red'}">${won ? 'Victory' : 'Defeat'}</span>${teamName(g.year, team)} <span class="muted num">${score}</span></h3>
   <div class="tablebox scroll"><table><thead><tr><th class="l name">Player</th><th title="Average combat score">ACS</th><th>K</th><th>D</th><th>A</th><th title="Kills minus deaths">+/−</th><th>K/D</th><th title="Average damage per round">ADR</th><th>HS%</th><th title="Rounds with a kill, assist, survival or trade">KAST</th><th title="First kills of a round">First bloods</th><th title="Rounds with 3+ kills">Multi-kills</th><th>Plants</th><th>Defuses</th></tr></thead>
-  <tbody>${rows.map((r, i) => `<tr><td class="l name"><span class="who">${agentIco(r.agent, 's')}<span>${plink(r.ign)}${r.ign === mvp ? '<span class="star">MATCH MVP</span>' : i === 0 ? '<span class="star">TEAM MVP</span>' : ''}${r.aces ? '<span class="star">ACE</span>' : ''}<br><small class="muted">${esc(r.agent || 'Unknown')}</small></span></span></td>
+  <tbody>${rows.map((r, i) => `<tr><td class="l name"><span class="who">${agentIco(r.agent, 's')}<span>${plink(r.ign)}${r.ign === mvp ? '<span class="star">MATCH MVP</span>' : i === 0 ? '<span class="star">TEAM MVP</span>' : ''}${r.aces ? `<span class="star">${r.aces > 1 ? r.aces + ' ACES' : 'ACE'}</span>` : ''}<br><small class="muted">${esc(r.agent || 'Unknown')}</small></span></span></td>
     <td class="num">${f0(r.acs)}</td><td class="num">${r.k}</td><td class="num">${r.d}</td><td class="num">${r.a}</td><td class="num ${r.k - r.d >= 0 ? 'W' : 'L'}">${sgn(r.k - r.d)}</td><td class="num">${f2(r.k / Math.max(1, r.d))}</td>
     <td class="num">${f0(r.adr)}</td><td class="num">${pct(r.hs)}</td><td class="num">${pct(r.kast)}</td><td class="num">${r.fk}</td><td class="num">${r.mk}</td><td class="num">${r.plants}</td><td class="num">${r.defuses}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
@@ -705,7 +705,19 @@ function records() {
   const gCard = (t, list, val, note) => list.length ? `<article class="rec cut"><h3>${t}</h3>${note ? `<p class="muted" style="font-size:14px;margin-top:-6px">${note}</p>` : ''}<ol style="margin:0">${list.map(g => gLine(g, val(g))).join('')}</ol></article>` : '';
   const killsIn = g => sum(gameRows[g.id], r => r.k);
   const cbs = comebacks().filter(c => state.year === 'all' || c.g.year === state.year).slice(0, 5);
-  const aces = rows.filter(r => r.aces > 0).sort(by(perfOrd, 1));
+  // Ace club: players ranked by total aces (one match can hold more than one), with every match they aced in.
+  const aceBy = {};
+  for (const r of rows.filter(r => r.aces > 0).sort(by(perfOrd, 1))) (aceBy[r.ign] ||= []).push(r);
+  const aceList = Object.entries(aceBy).map(([ign, rs]) => ({ign, rs, n: sum(rs, r => r.aces)}))
+    .sort((a, b) => b.n - a.n || a.ign.localeCompare(b.ign, 'en', {sensitivity: 'base'}));
+  aceList.forEach((x, i) => { x.rank = i && x.n === aceList[i - 1].n ? aceList[i - 1].rank : i + 1; });
+  const aceTotal = sum(aceList, x => x.n);
+  const aceRow = x => `<li class="cut">
+      <span class="rank r${x.rank}">${x.rank}</span>
+      <span class="who">${avatar(x.ign, 'l')}<span>${plink(x.ign)}<br><small class="muted">${x.rs.length === 1 ? 'in 1 match' : `across ${x.rs.length} matches`}</small></span></span>
+      <span class="acen"><b>${x.n}</b>${x.n === 1 ? 'ace' : 'aces'}</span>
+      <span class="acegames">${x.rs.map(r => { const g = G[r.g]; return `<a href="#m-${g.id}">${agentIco(r.agent, 's')}<span>${g.year} ${stageName(g)} · ${esc(g.map)}</span>${r.aces > 1 ? `<b>×${r.aces}</b>` : ''}</a>`; }).join('')}</span>
+    </li>`;
 
   return `<div class="wrap pagehead"><h1>Records</h1><p>The best (and worst) single performances, career highs and the wildest matches.</p></div>
   ${yearBar()}
@@ -733,8 +745,8 @@ function records() {
       ${gCard('Bloodiest matches', games.slice().sort(by(killsIn)).slice(0, 5), g => `${killsIn(g)} kills`)}
     </div>
 
-    <div class="head" style="margin-top:48px"><div><h2>Ace club</h2><p>Every time someone killed the whole enemy team alone.</p></div></div>
-    ${aces.length ? `<div class="grid g3">${aces.map(r => { const g = G[r.g]; return `<a class="pcard" href="#m-${g.id}">${agentIco(r.agent, 'l')}<div><b>${esc(r.ign)}</b><div class="meta"><span>${g.year} ${stageName(g)}</span><span>${esc(g.map)}</span><span>${r.k} kills</span></div></div></a>`; }).join('')}</div>` : '<div class="empty">No aces this year. Maybe next time.</div>'}
+    <div class="head" style="margin-top:48px"><div><h2>Ace club</h2><p>Killing the whole enemy team alone.${aceTotal ? ` ${plural(aceTotal, 'ace')} ${state.year === 'all' ? 'so far' : 'in ' + state.year}, ranked by who has the most. Tap a match to see its scoreboard.` : ''}</p></div></div>
+    ${aceList.length ? `<ol class="aceboard">${aceList.map(aceRow).join('')}</ol>` : '<div class="empty">No aces this year. Maybe next time.</div>'}
   </div>`;
 }
 
