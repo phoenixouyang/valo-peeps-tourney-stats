@@ -1,0 +1,144 @@
+"""Convert 'Valorant Tourney Stats.xlsx' into site/data.js for the stats website.
+
+Usage:  py scripts/build_data.py
+Re-run this whenever the spreadsheet changes (e.g. after next year's tournament).
+
+Only the columns the site uses are exported. Real names from the Teams sheet are
+left out on purpose so the site can be shared publicly; players appear by IGN.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+import openpyxl
+
+ROOT = Path(__file__).resolve().parent.parent
+XLSX = ROOT / "Valorant Tourney Stats.xlsx"
+OUT = ROOT / "site" / "data.js"
+
+# Spreadsheet spellings -> official agent names. "No" means no agent was recorded.
+AGENT_FIX = {"Jet": "Jett", "Kay/o": "KAY/O", "No": None, "Kayo": "KAY/O"}
+
+
+def num(v, default=0):
+    if v is None or v == "":
+        return default
+    return float(v) if isinstance(v, float) and not v.is_integer() else int(v) if isinstance(v, (int, float)) else float(v)
+
+
+def rows(ws):
+    it = ws.iter_rows(values_only=True)
+    header = [h for h in next(it)]
+    for r in it:
+        if r[0] is None:
+            continue
+        yield dict(zip(header, r))
+
+
+def slugify(name, used):
+    s = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    if not s:
+        s = "player"
+    base, i = s, 2
+    while s in used:
+        s = f"{base}-{i}"
+        i += 1
+    used.add(s)
+    return s
+
+
+def main():
+    wb = openpyxl.load_workbook(XLSX, data_only=True)
+    warnings = []
+
+    events = []
+    for r in rows(wb["Events"]):
+        events.append({
+            "year": int(r["Year"]), "month": r["Month"], "day": int(r["Day"]),
+            "games": int(r["Games_Played"]), "winner": int(r["Winner"]),
+        })
+    events.sort(key=lambda e: e["year"])
+
+    teams = []
+    for r in rows(wb["Teams"]):
+        teams.append({"year": int(r["Year"]), "team": int(r["Team"]), "ign": str(r["IGN"]).strip()})
+
+    games = []
+    for r in rows(wb["Games"]):
+        length = r["Length"]
+        secs = int(length.total_seconds()) if length is not None else None
+        st = r["Start_Time"]
+        games.append({
+            "id": str(r["GameID"]), "year": int(r["Year"]), "seq": int(r["Game_Sequence"]),
+            "stage": r["Stage"], "map": r["Map"],
+            "start": st.strftime("%H:%M") if st is not None else None,
+            "secs": secs, "a": int(r["Team A"]), "b": int(r["Team B"]),
+            "atkFirst": int(r["Attack_First"]),
+            "aHalf": int(r["TeamA_Half"]), "bHalf": int(r["TeamB_Half"]),
+            "aFinal": int(r["TeamA_Final"]), "bFinal": int(r["TeamB_Final"]),
+            "winner": int(r["Winner"]), "tracker": r["Tracker_gg"],
+        })
+    games.sort(key=lambda g: (g["year"], g["seq"]))
+
+    perf = []
+    for r in rows(wb["Performance"]):
+        agent = r["Agent"]
+        agent = AGENT_FIX.get(agent, agent)
+        perf.append({
+            "g": str(r["GameID"]), "year": int(r["Year"]), "ign": str(r["Player_IGN"]).strip(),
+            "agent": agent, "team": int(r["Team"]),
+            "acs": num(r["ACS"]), "k": num(r["K"]), "d": num(r["D"]), "a": num(r["A"]),
+            "ddd": num(r["DDΔ"]), "adr": num(r["ADR"]), "hs": num(r["HS%"]), "kast": num(r["KAST"]),
+            "fk": num(r["FK"]), "fd": num(r["FD"]), "mk": num(r["MK"]), "aces": num(r["Aces"]),
+            "plants": num(r["Plants"]), "defuses": num(r["Defuses"]),
+            "win": int(num(r["Win"])),
+        })
+
+    # Sanity checks so a typo in next year's sheet is caught early.
+    gmap = {g["id"]: g for g in games}
+    for p in perf:
+        g = gmap.get(p["g"])
+        if not g:
+            warnings.append(f"Performance row for unknown game {p['g']} ({p['ign']})")
+            continue
+        if p["team"] not in (g["a"], g["b"]):
+            warnings.append(f"{p['ign']} on team {p['team']} not playing in game {p['g']}")
+        if p["win"] != (1 if p["team"] == g["winner"] else 0):
+            warnings.append(f"Win flag mismatch for {p['ign']} in game {p['g']}")
+        if p["agent"] is None:
+            warnings.append(f"No agent recorded for {p['ign']} in game {p['g']} (shown as Unknown)")
+    for g in games:
+        n = sum(1 for p in perf if p["g"] == g["id"])
+        if n != 10:
+            warnings.append(f"Game {g['id']} has {n} player rows (expected 10)")
+    trackers = {}
+    for g in games:
+        if g["tracker"] in trackers:
+            warnings.append(f"Games {trackers[g['tracker']]} and {g['id']} share the same tracker.gg link")
+            g["tracker"] = None  # don't link the final to the wrong match
+        else:
+            trackers[g["tracker"]] = g["id"]
+
+    used = set()
+    names = sorted({t["ign"] for t in teams} | {p["ign"] for p in perf}, key=str.lower)
+    players = [{"ign": n, "id": slugify(n, used)} for n in names]
+
+    data = {"events": events, "teams": teams, "games": games, "perf": perf, "players": players}
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(
+        "// Generated by scripts/build_data.py from the spreadsheet. Do not edit by hand.\n"
+        "window.STATS = " + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n",
+        encoding="utf-8",
+    )
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(f"Wrote {OUT.relative_to(ROOT)}: {len(events)} events, {len(games)} games, "
+          f"{len(perf)} player rows, {len(players)} players")
+    for w in warnings:
+        print("  warning:", w)
+    print("Agents:", sorted({p['agent'] or 'Unknown' for p in perf}))
+    print("Maps:", sorted({g['map'] for g in games}))
+
+
+if __name__ == "__main__":
+    main()
