@@ -329,7 +329,7 @@ function fillLB() {
 
 /* ================= PLAYERS ================= */
 function players() {
-  return `<div class="wrap pagehead"><h1>Players</h1><p>Everyone who has suckered themselves into the tourney. The bars show which years they played, gold for a title-winning year.</p></div>
+  return `<div class="wrap pagehead"><h1>Players</h1><p>All players that have participated. The bars show which years they played, gold for a title-winning year.</p></div>
   <div class="wrap">
     <div class="bar">
       <input type="search" id="pl-q" placeholder="Search players" value="${esc(state.pl.q)}" aria-label="Search players">
