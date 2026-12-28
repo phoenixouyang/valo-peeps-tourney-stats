@@ -120,10 +120,11 @@ select{padding-right:32px;appearance:none;background-image:linear-gradient(45deg
 .hero h1{font-size:clamp(46px,8vw,96px);line-height:.95}
 .hero h1 span{display:block;color:var(--red)}
 .hero .lede{font-size:18px;color:#c5ccd1;max-width:46ch;margin:18px 0 26px}
-.hero .btn.ghost{color:#ece8e1;box-shadow:inset 0 0 0 1px #50606c}
+.hero .btn.ghost{color:#ece8e1;box-shadow:inset 0 0 0 1px #50606c;transition:background .15s,box-shadow .15s}
+.hero .btn.ghost:hover,.hero .btn.ghost:focus-visible{background:rgba(255,70,85,.18);color:#fff;box-shadow:inset 0 0 0 1px var(--red)}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin-top:34px;max-width:560px}
 .kpis div{border-left:2px solid var(--red);padding:2px 0 2px 12px}
-.kpis b{display:block;font:400 clamp(28px,4vw,40px)/1 var(--display)}
+.kpis b{display:block;font:400 clamp(28px,4vw,40px)/1 var(--display);font-variant-numeric:tabular-nums}
 .kpis span{font:600 15px var(--cond);color:#9aa6ad}
 .champ{background:#0f1923;color:#ece8e1;padding:24px;position:relative;box-shadow:0 30px 60px rgba(0,0,0,.35)}
 .champ .tag{background:var(--red);color:#fff}
@@ -233,11 +234,15 @@ td.name .who{gap:8px}
 /* ---------- matches ---------- */
 .mcard{display:block;text-decoration:none;background:var(--panel);border:1px solid var(--line);overflow:hidden;transition:border-color .15s}
 .mcard:hover{border-color:var(--red)}
-.mcard .mapb{position:relative;height:86px;background:#16222d center/cover no-repeat}
-.mcard .mapb::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(15,25,35,.85),rgba(15,25,35,.25))}
-.mcard .mapb span{position:absolute;z-index:1;left:14px;bottom:10px;color:#fff;font:400 28px/1 var(--display);text-transform:uppercase}
-.mcard .mapb .tag{position:absolute;z-index:1;left:14px;top:10px;font-size:13px}
-.mcard .mapb .len{left:auto;right:14px;top:12px;bottom:auto;font:600 14px var(--cond)}
+/* Map banner: stage and length across the top, map name centred below, 12px padding all round. */
+.mcard .mapb{position:relative;display:grid;grid-template-rows:auto 1fr;height:104px;padding:12px;background:#16222d center/cover no-repeat}
+.mcard .mapb::after{content:"";position:absolute;inset:0;background:rgba(15,25,35,.6)}
+.mcard .mtop,.mcard .mname{position:relative;z-index:1}
+.mcard .mtop{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mcard .mtop .tag{font-size:13px}
+.mcard .mtop .len{color:#fff;font:600 14px/1 var(--cond)}
+.mcard .vs{padding:12px}
+.mcard .mname{align-self:center;text-align:center;color:#fff;font:400 30px/1 var(--display);text-transform:uppercase;text-shadow:0 2px 10px rgba(0,0,0,.5)}
 .vs{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;padding:14px}
 .vs .t{font:600 18px var(--cond)}
 .vs .t small{display:block;font:500 13px var(--body);color:var(--muted)}

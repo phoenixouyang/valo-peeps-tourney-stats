@@ -222,10 +222,10 @@ function home() {
       <p></p>
       <div class="bar"><a class="btn" href="#leaderboard">See the leaderboard</a><a class="btn ghost" href="#players">Find yourself</a></div>
       <div class="kpis">
-        <div><b>${YEARS.length}</b><span>Tournaments</span></div>
-        <div><b>${D.games.length}</b><span>Matches</span></div>
-        <div><b>${D.players.length}</b><span>Players</span></div>
-        <div><b>${f0(totalKills)}</b><span>Kills</span></div>
+        <div><b data-count="${YEARS.length}">${YEARS.length}</b><span>Tournaments</span></div>
+        <div><b data-count="${D.games.length}">${D.games.length}</b><span>Matches</span></div>
+        <div><b data-count="${D.players.length}">${D.players.length}</b><span>Players</span></div>
+        <div><b data-count="${totalKills}">${f0(totalKills)}</b><span>Kills</span></div>
       </div>
     </div>
     <aside class="champ cut">
@@ -246,6 +246,9 @@ function home() {
     </article>`;
   }).join('');
 
+  after.push(() => countUp(app.querySelectorAll('.kpis [data-count]')));
+  // This year's champion rows lock in one by one on load.
+  after.push(() => lockIn([...app.querySelectorAll('.champ .roster a')], {delay: 300, step: 220, from: 'translateX(-28px)'}));
   return `${hero}
   <section class="band"><div class="wrap">
     <div class="head"><div><h2>Hall of champions</h2></div><a class="link" href="#matches">All matches →</a></div>
@@ -444,6 +447,33 @@ function profile(p) {
     <div class="tablebox scroll"><table><thead><tr><th class="l name">Match</th><th class="l">Map</th><th class="l">Agent</th><th class="l">Result</th><th>K/D/A</th><th>ACS</th><th>HS%</th></tr></thead><tbody>${hist}</tbody></table></div>
   </div></section>`;
 }
+// Agent-select style entrance: each element slides in and flashes a red edge as it "locks in",
+// one after another. Uses the Web Animations API so it plays even with reduced motion set.
+// Elements stay visible if this never runs.
+function lockIn(els, {delay = 0, step = 120, from = 'translateY(24px)'} = {}) {
+  els.forEach((el, i) => el.animate([
+    {opacity: 0, transform: from},
+    {opacity: 1, transform: 'none', boxShadow: 'inset 4px 0 0 #ff4655, 0 0 0 1px #ff4655', offset: 0.55},
+    {opacity: 1, transform: 'none'},
+  ], {duration: 900, delay: delay + i * step, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards'}));
+}
+// Counts each [data-count] number up from 0 to its value. It runs for everyone, including
+// browsers set to reduced motion. The final value is already in the HTML as a fallback.
+function countUp(els, ms = 1400) {
+  const start = performance.now();
+  const ease = t => 1 - (1 - t) ** 3;
+  const tick = now => {
+    const t = Math.min(1, (now - start) / ms);
+    let live = false;
+    for (const el of els) {
+      if (!el.isConnected) continue;
+      live = true;
+      el.textContent = f0(+el.dataset.count * ease(t));
+    }
+    if (live && t < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 function drawACS(svg, rows) {
   if (!svg) return;
   const avg = sum(rows, r => r.acs) / rows.length;
@@ -480,7 +510,10 @@ function matchCard(g) {
   const ra = ROSTER[`${g.year}|${g.a}`] || [], rb = ROSTER[`${g.year}|${g.b}`] || [];
   const aw = g.winner === g.a;
   return `<a class="mcard cut" href="#m-${g.id}">
-    <div class="mapb" style="background-image:url('${mapSrc(g.map)}')"><span class="tag ${g.stage === 'Finals' ? 'gold' : 'red'}">${stageName(g)}</span><span class="len">${g.secs ? mins(g.secs) : ''}</span><span>${esc(g.map)}</span></div>
+    <div class="mapb" style="background-image:url('${mapSrc(g.map)}')">
+      <div class="mtop"><span class="tag ${g.stage === 'Finals' ? 'gold' : 'red'}">${stageName(g)}</span><span class="len">${g.secs ? mins(g.secs) : ''}</span></div>
+      <span class="mname">${esc(g.map)}</span>
+    </div>
     <div class="vs">
       <div class="t ${aw ? 'won' : 'lost'}">${teamName(g.year, g.a)}<small>${ra.map(esc).join(' · ')}</small></div>
       <div class="sc"><span class="${aw ? 'won' : 'lost'}">${g.aFinal}</span> – <span class="${aw ? 'lost' : 'won'}">${g.bFinal}</span></div>
@@ -493,7 +526,7 @@ function matches() {
     return `<section><div class="yearhead"><h2>${y}</h2><p>${ev.month} ${ev.day} · Won by <b>${teamName(y, ev.winner)}</b>${mvp ? ` · MVP ${plink(mvp.ign)} (${f0(mvp.acs)} ACS)` : ''}</p></div>
       <div class="grid g3">${gs.map(matchCard).join('')}</div></section>`;
   }).join('');
-  return `<div class="wrap pagehead"><h1>Matches</h1><p>Four teams, six matches a year: two group games, a playoff bracket, then the grand final. Tap any match for the full scoreboard.</p></div>
+  return `<div class="wrap pagehead"><h1>Matches</h1></div>
   <div class="wrap">${blocks}</div>`;
 }
 function scoreboard(g, team, mvp) {
@@ -629,7 +662,7 @@ function records() {
       <ol>${l.slice(1).map((s, i) => `<li><span>${i + 2}</span><span>${plink(s.ign)}</span><span class="num">${fmt(fn(s))}</span></li>`).join('')}</ol></article>`;
   };
   const games = D.games.filter(inYear(state.year));
-  const gLine = (g, extra) => `<li><span></span><span><a class="plink" href="#m-${g.id}">${g.year} ${stageName(g).toLowerCase()} · ${esc(g.map)}</a> <small>${teamName(g.year, g.a)} ${g.aFinal}–${g.bFinal} ${teamName(g.year, g.b)}</small></span><span class="num">${extra}</span></li>`;
+  const gLine = (g, extra) => `<li><span></span><span><a class="plink" href="#m-${g.id}">${g.year} ${stageName(g).toLowerCase()} · ${esc(g.map)}</a></span><span class="num">${extra}</span></li>`;
   const gCard = (t, list, val, note) => list.length ? `<article class="rec cut"><h3>${t}</h3>${note ? `<p class="muted" style="font-size:14px;margin-top:-6px">${note}</p>` : ''}<ol style="margin:0">${list.map(g => gLine(g, val(g))).join('')}</ol></article>` : '';
   const killsIn = g => sum(gameRows[g.id], r => r.k);
   const cbs = comebacks().filter(c => state.year === 'all' || c.g.year === state.year).slice(0, 5);
