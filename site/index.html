@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Valo Peeps Tourney Stats</title>
+<meta name="claude:search" content="A fan stats site for a friend group's yearly Valorant tournament, styled like the game with dark navy, off-white and Valorant red. Visitors browse a sortable leaderboard, player profiles, match scoreboards, agent and map trends, records and awards, and compare two players head to head. Similar to tracker.gg or an esports stats hub.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <a class="logo" href="#home" aria-label="Valo Peeps Tourney home">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M3 6l17 28h-9L3 21z" fill="currentColor"/><path d="M37 6L25 25h-9l21-19z" fill="var(--red)"/></svg>
+      <span>Valo Peeps<small>Tourney stats</small></span>
+    </a>
+    <nav class="nav scroll" aria-label="Main">
+      <a href="#home" data-nav="home">Home</a>
+      <a href="#leaderboard" data-nav="leaderboard">Leaderboard</a>
+      <a href="#players" data-nav="players">Players</a>
+      <a href="#matches" data-nav="matches">Matches</a>
+      <a href="#agents" data-nav="agents">Agents &amp; maps</a>
+      <a href="#records" data-nav="records">Records</a>
+      <a href="#compare" data-nav="compare">Compare</a>
+    </nav>
+  </div>
+</header>
+<main id="app"><p class="loading">Loading stats…</p></main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Made for the Valo Peeps crew. Stats come from tracker.gg match pages and the tourney spreadsheet.</p>
+    <p class="fine">Not affiliated with Riot Games. Valorant and its agent and map art are trademarks or property of Riot Games, Inc., used under Riot's fan content policy.</p>
+  </div>
+</footer>
+<div id="tip" role="tooltip" hidden></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
