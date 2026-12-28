@@ -79,13 +79,6 @@ flowchart LR
 └── docs/                         screenshots for this README
 ```
 
-## Run it locally
-
-Clone the repo and open `site/index.html` in a browser. That's it, with nothing to install.
-
-To host it, upload the `site/` folder to any static host, such as GitHub Pages, Netlify, Vercel or Cloudflare Pages.
-
-
 ## Credits
 
 Designed and built by [Phoenix](https://phoenix-portfolio-tau.vercel.app/)
